@@ -2192,6 +2192,228 @@ const scenes = {
     await lan.ctx.close();
   },
 
+  /** Xếp Chữ against three computer players: a blank, a first word across the lotus, then the bots play the game out. */
+  async xepchu({ page, shot }) {
+    const check = (ok, what) => console.log(`${ok ? 'CHECK OK' : 'CHECK FAILED'}: ${what}`);
+    let errors = 0;
+    page.on('pageerror', (e) => {
+      errors++;
+      console.error(e.message);
+    });
+    await page.goto('about:blank');
+    await page.goto(BASE_URL);
+    await page.getByRole('button', { name: /Vào chơi/ }).click();
+    const card = page.locator('.hub-game', { hasText: 'Xếp Chữ' });
+    check(await card.isVisible(), 'the hub has a card for Xếp Chữ');
+    await shot('hub');
+    await card.click();
+    await page.getByRole('button', { name: /Chơi với máy/ }).click();
+    await page.getByPlaceholder('Tên bạn').fill('Đăng');
+    await page.getByRole('button', { name: /Chia bài/ }).click();
+    await page.waitForSelector('.xc-board');
+    check((await page.locator('.xc-square').count()) === 169, 'a 13×13 board');
+    check((await page.locator('.xc-rack-tile').count()) === 7, 'seven tiles on your rack');
+    await page.waitForFunction(() => window.__xepchu);
+    await page.waitForFunction(() => !document.querySelector('.tl-status')?.textContent?.includes('từ điển'), null, { timeout: 30_000 });
+    await shot('board');
+
+    // A blank as the C of CAT, across the lotus.
+    await page.evaluate(() => {
+      const g = window.__xepchu.get();
+      window.__xepchu.set({ ...g, current: 0, players: g.players.map((p, i) => (i === 0 ? { ...p, rack: ['?', 'A', 'T', 'S', 'O', 'E', 'D'] } : p)) });
+    });
+    const square = (name) => page.locator(`.xc-square[aria-label^="${name}"]`).first();
+    await page.locator('.xc-rack-tile').nth(0).click();
+    await square('F7').click();
+    await page.locator('.xc-letters').waitFor();
+    await shot('blank-letter');
+    await page.locator('.xc-letter', { hasText: /^C$/ }).click();
+    await page.locator('.xc-rack-tile[aria-label="A"]').click();
+    await square('G7').click();
+    await page.locator('.xc-rack-tile[aria-label="T"]').click();
+    await square('H7').click();
+    const playButton = page.locator('.xc-actions .primary');
+    const label = (await playButton.textContent()).trim();
+    check(/4 điểm/.test(label), `the button shows the score before playing ("${label}")`);
+    await shot('cat-placed');
+    await playButton.click();
+    await page.waitForFunction(() => window.__xepchu.get().scores[0] === 4);
+    check(true, 'CAT with a blank C on the lotus scores 4 (0 + 1 + 1, doubled)');
+
+    // A word that isn't one is refused before playing.
+    await page.waitForFunction(() => window.__xepchu.get().current === 0, null, { timeout: 60_000 });
+    await shot('bots-played');
+    let passes = 0;
+    for (let step = 0; step < 600 && !(await page.locator('.tl-over').count()); step++) {
+      const mine = await page.evaluate(() => {
+        const g = window.__xepchu.get();
+        return g.phase === 'playing' && g.current === 0;
+      });
+      if (mine) {
+        await page.getByRole('button', { name: 'Bỏ lượt' }).click();
+        passes++;
+      } else await page.waitForTimeout(300);
+    }
+    await page.locator('.tl-over').waitFor({ timeout: 300_000 });
+    const filled = await page.evaluate(() => window.__xepchu.get().board.filter(Boolean).length);
+    check(filled > 20, `the bots filled ${filled} squares with words`);
+    const winner = (await page.locator('.xc-winner').textContent()).trim();
+    check(/thắng ván/.test(winner), `the game ends with a winner ("${winner}"), after ${passes} passes of yours`);
+    await shot('game-over');
+    await page.getByRole('button', { name: /Ván mới/ }).click();
+    await page.locator('.screen-title', { hasText: 'Ván 2' }).waitFor();
+    check(true, 'a new game is dealt (Ván 2)');
+    await page.getByRole('button', { name: /Quay lại|←/ }).first().click();
+    check(await page.getByRole('button', { name: /Chơi với máy/ }).isVisible(), "leaving goes back to Xếp Chữ's menu");
+    check(errors === 0, `no errors on the page (${errors})`);
+  },
+
+  /** Xếp Chữ's tutorial, followed step by step with real taps (and one wrong move). */
+  async xepchulesson({ page, shot }) {
+    const check = (ok, what) => console.log(`${ok ? 'CHECK OK' : 'CHECK FAILED'}: ${what}`);
+    let errors = 0;
+    page.on('pageerror', (e) => {
+      errors++;
+      console.error(e.message);
+    });
+    const at = (n) => page.locator('.lesson-step', { hasText: `Bước ${n}/` }).waitFor({ timeout: 20_000 });
+    const square = (name) => page.locator(`.xc-square[aria-label^="${name}"]`).first();
+    const tile = (letter) => page.locator(`.xc-rack-tile[aria-label="${letter}"]`).first();
+    const lay = async (pairs) => {
+      for (const [letter, name] of pairs) {
+        await tile(letter).click();
+        await square(name).click();
+      }
+      await page.locator('.xc-actions .primary').click();
+    };
+    await page.goto('about:blank');
+    await page.goto(BASE_URL);
+    await page.getByRole('button', { name: /Vào chơi/ }).click();
+    await page.locator('.hub-game', { hasText: 'Xếp Chữ' }).click();
+    await page.getByRole('button', { name: /Hướng dẫn chơi/ }).click();
+    await page.locator('.lesson-bubble').waitFor({ timeout: 30_000 });
+    await shot('1-intro');
+    await page.getByRole('button', { name: /Tiếp/ }).click();
+    await at(2);
+    check((await page.locator('.xc-square.glow').count()) === 3, 'the lesson points at three squares across the lotus');
+    // DOT instead of CAT: a real word, but not the step's move.
+    await lay([
+      ['D', 'F7'],
+      ['O', 'G7'],
+      ['T', 'H7'],
+    ]);
+    await page.locator('.lesson-wrong').waitFor();
+    check((await page.locator('.xc-square.pending').count()) === 0 && (await page.locator('.xc-rack-tile.used').count()) === 0, "a move the step doesn't ask for is refused, and the tiles go back to the rack");
+    await lay([
+      ['C', 'F7'],
+      ['A', 'G7'],
+      ['T', 'H7'],
+    ]);
+    await at(3);
+    await page.waitForFunction(() => document.querySelectorAll('.xc-square.filled').length === 5);
+    check(true, 'Cu Đơ answers with HAT by himself');
+    await shot('3-hat');
+    await lay([['S', 'I7']]);
+    await at(4);
+    await lay([['O', 'H8']]);
+    await at(5);
+    const scores = await page.locator('.xc-score-points').allTextContents();
+    check(scores[0].trim() === '24', `your score is 10 + 6 + 8 = 24 (${scores[0].trim()})`);
+    await shot('5-done');
+    await page.getByRole('button', { name: /Chơi với máy/ }).click();
+    check(await page.getByRole('button', { name: /Chia bài/ }).isVisible(), 'after the lesson, straight to a game against the computer');
+    check(errors === 0, `no errors on the page (${errors})`);
+  },
+
+  /** Xếp Chữ online: two phones and a computer player in one room (needs `npm run server` too). */
+  async xepchuonline({ browser }) {
+    const check = (ok, what) => console.log(`${ok ? 'CHECK OK' : 'CHECK FAILED'}: ${what}`);
+    let errors = 0;
+    const phone = async (name) => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: dark ? 'dark' : 'light' });
+      const page = await ctx.newPage();
+      page.on('pageerror', (e) => {
+        errors++;
+        console.error(`${name}: ${e.message}`);
+      });
+      reportCrash(page, name);
+      return { name, ctx, page };
+    };
+    const dang = await phone('Đăng');
+    const lan = await phone('Lan');
+    const save = (p, label) => p.page.screenshot({ path: path.join(outDir, `${label}.png`) });
+
+    await dang.page.goto(BASE_URL);
+    await dang.page.getByRole('button', { name: /Vào chơi/ }).click();
+    await dang.page.locator('.hub-game', { hasText: 'Xếp Chữ' }).click();
+    await dang.page.getByRole('button', { name: /Chơi online/ }).click();
+    await dang.page.getByRole('button', { name: 'Tạo phòng' }).first().click();
+    await dang.page.getByPlaceholder('Tên').fill('Đăng');
+    await dang.page.locator('form').getByRole('button', { name: 'Tạo phòng' }).click();
+    const code = (await dang.page.locator('.room-code').textContent()).trim();
+    check((await dang.page.locator('.lobby-title').textContent()).includes('Xếp Chữ'), `a Xếp Chữ room is created (${code})`);
+    await lan.page.goto(`${BASE_URL}?room=${code}`);
+    await lan.page.waitForSelector('.lobby-seat');
+    await lan.page.getByPlaceholder('Tên').fill('Lan');
+    await lan.page.getByRole('button', { name: 'Vào phòng' }).click();
+    await lan.page.waitForSelector('.badge-you');
+    await dang.page.getByRole('button', { name: 'Thêm máy chơi cùng' }).click();
+    await dang.page.waitForFunction(() => document.querySelectorAll('.lobby-seat').length === 3);
+    await dang.page.getByRole('button', { name: /Bắt đầu ván/ }).click();
+    for (const p of [dang, lan]) await p.page.waitForSelector('.xc-rack-tile');
+    const counts = await Promise.all([dang, lan].map((p) => p.page.locator('.xc-rack-tile').count()));
+    check(counts.every((n) => n === 7), 'each phone shows its own seven tiles');
+
+    // What a phone without a seat receives: tile counts, no racks, no bag, no shuffle.
+    const server = BASE_URL.includes('github.io') ? 'wss://dangopoly-server.danglayloi1.workers.dev' : 'ws://localhost:8787';
+    const seen = await new Promise((resolve, reject) => {
+      const ws = new WebSocket(`${server}/room/${code}`);
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'look' }));
+      ws.onerror = () => reject(new Error('could not reach the room'));
+      ws.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+        if (msg.t !== 'room') return;
+        ws.close();
+        resolve(msg.room);
+      };
+    });
+    const g = seen.xepchu;
+    check(
+      seen.kind === 'xepchu' && g.rngState === 0 && g.bag.length > 0 && g.bag.every((t) => t === '#') && g.players.every((p) => p.rack.length === 7 && p.rack.every((t) => t === '#')),
+      'a watcher receives how many tiles everyone holds, and nothing else',
+    );
+    await save(lan, 'table');
+
+    // The people pass; the computer player builds the board on both phones.
+    const moves = { Đăng: 0, Lan: 0 };
+    for (let step = 0; step < 900 && !(await dang.page.locator('.tl-over').count()); step++) {
+      let moved = false;
+      for (const p of [dang, lan]) {
+        const pass = p.page.getByRole('button', { name: 'Bỏ lượt' });
+        if (!(await pass.isEnabled().catch(() => false))) continue;
+        await pass.click();
+        moves[p.name]++;
+        moved = true;
+        if (moves.Đăng + moves.Lan === 4) await save(dang, 'mid-game');
+        await p.page.waitForTimeout(250);
+      }
+      if (!moved) await dang.page.waitForTimeout(300);
+    }
+    for (const p of [dang, lan]) await p.page.locator('.tl-over').waitFor({ timeout: 300_000 });
+    const boards = await Promise.all([dang, lan].map((p) => p.page.locator('.xc-square.filled').count()));
+    check(boards[0] === boards[1] && boards[0] > 10, `both phones show the same board (${boards[0]} squares filled by the bot)`);
+    const winners = await Promise.all([dang, lan].map((p) => p.page.locator('.xc-winner').textContent()));
+    check(winners[0] === winners[1], `both phones show the same result ("${winners[0].trim()}")`);
+    check((await lan.page.getByRole('button', { name: /Ván mới/ }).count()) === 0, 'only the host can deal again');
+    await save(lan, 'game-over');
+    await dang.page.getByRole('button', { name: /Ván mới/ }).click();
+    for (const p of [dang, lan]) await p.page.locator('.screen-title', { hasText: 'Ván 2' }).waitFor({ timeout: 10_000 });
+    check(true, 'the host deals again: Ván 2 on both phones');
+    check(errors === 0, `no errors on any phone (${errors})`);
+    await dang.ctx.close();
+    await lan.ctx.close();
+  },
+
   /** Places owned by players with two-color choices: the strip on the board and the dot on the card show both. */
   async ownercolors({ page, shot, startGame, setup }) {
     const check = (ok, what) => console.log(`${ok ? 'CHECK OK' : 'CHECK FAILED'}: ${what}`);

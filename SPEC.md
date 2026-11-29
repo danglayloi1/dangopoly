@@ -659,7 +659,7 @@ a normal deck and the usual action cards. Against one to three computer players,
 ## 22. Tutorials for the card games
 
 Each card game's menu has **Hướng dẫn chơi**, like Dangopoly's: a short guided first game on the real table,
-you against Cu Đơ, with a fixed deal (`src/games/tienlen/lesson.ts`, `src/games/eights/lesson.ts`, `src/games/maume/lesson.ts`, `src/games/phao/lesson.ts`).
+you against Cu Đơ, with a fixed deal (`src/games/tienlen/lesson.ts`, `src/games/eights/lesson.ts`, `src/games/maume/lesson.ts`, `src/games/phao/lesson.ts`, `src/games/xepchu/lesson.ts`).
 - A hint at the top says what to do, step by step (in all three languages), and the cards to play glow.
   A step that only explains has **Tiếp**; a step that asks for a move refuses any other ("Chưa phải nước
   này"), then plays Cu Đơ's scripted replies one by one.
@@ -672,6 +672,9 @@ you against Cu Đơ, with a fixed deal (`src/games/tienlen/lesson.ts`, `src/game
 - **Pháo Tết** (6 steps): the firecrackers and the bucket, peeking (a firecracker on top), dodging it, Cu Đơ
   putting it out and hiding it again, taking his last card with a pair, drawing, and Cu Đơ blowing up; the
   last step names Đẩy, Xóc, Rút đáy and Xin.
+- **Xếp Chữ** (5 steps): CAT across the lotus, Cu Đơ's HAT down through it, adding S for CATS, an O on a ×3 letter
+  square counting in two words at once (TO and TO); the last step names the word bonuses, blanks, the +40, swapping
+  and how a game ends.
 - The last step offers **Chơi với máy**, straight to a real game. The moves are real moves through each game's
   rules; a test plays every lesson through, so a rule change that breaks a lesson fails the tests.
 
@@ -738,3 +741,37 @@ to three computer players, or online.
   the deck come as `HIDDEN_CARD` counts, the random state is left out, and a Nhòm's cards only go to whoever
   played it. The room waits a little longer before a bot moves after a bang.
 - **Code:** `src/games/phao/` (cards, rules, bots, words, tutorial), `src/ui/phao/` (cards, drawings and screens).
+
+---
+
+## 25. Xếp Chữ
+
+The sixth game in the hub (since v2.10.0): a crossword tile game in the family of word-building board games, with
+English words and our own board, tiles and look. Against one to three computer players, or online.
+- **Board:** 13×13. The middle square is the lotus (✿): the first word must cover it, and it doubles that word. Bonus
+  squares in a lotus-like pattern, in the folk colors: ×3 word (indigo) at the corners and edge middles, ×2 word
+  (leaf green) along the diagonals, ×3 letter (vermilion) and ×2 letter (ochre) in rings between. A bonus counts
+  only for a tile laid on it that turn.
+- **Tiles (81):** letters with points from how common they are in English words (E A I O N R T S worth 1 … Q Z 10),
+  and two blanks, which stand for any letter and are worth 0. Seven on each rack.
+- **A turn:** lay tiles in one row or column, with no gaps except squares already filled, joined to the tiles
+  already down. Every word made, along the line and across it, must be in the dictionary (checked as you go: the
+  button shows the score, or what's wrong). Using all seven tiles adds 40. Then draw back up to seven. Instead:
+  swap tiles with the bag (while it holds at least seven), or pass.
+- **The end:** when the bag is empty and someone uses their last tile (they gain the points on everyone else's
+  rack, who lose them), or when everyone has passed or swapped twice in a row (everyone loses what's on their rack).
+  The highest score wins the game; the match counts games won; players take turns starting.
+- **Dictionary:** the ENABLE list (public domain): the 160,229 words of 2–13 letters. It's packed at build time by
+  `scripts/build-words.mjs` into a minimal word graph (116,287 edges, 606 KB as base64 in `dawg.ts`), unpacked in
+  about 3 ms. The site loads it only when Xếp Chữ opens; the room server unpacks it once at start-up.
+- **Bots** find every legal move (the classic anchor-and-cross-check search over the word graph; a test checks it
+  finds exactly what a brute-force search finds), score each by the rules, then: **Khó** takes the best score plus
+  what the tiles it keeps are worth (blanks and an S good; a Q without a U, duplicates, too many vowels or
+  consonants bad), **Vừa** the best score, **Dễ** an ordinary move from the lower half. With no move, they swap
+  (Dễ passes). In a room the search is capped (8,000 steps) to stay within the server's computer time; the bots
+  still find the best move about five times in six.
+- **Online:** `kind: 'xepchu'`, `RoomView.xepchu`. The room checks every move against the dictionary. Each phone
+  receives the board and its own rack; the other racks and the bag come as `'#'` counts (all racks show once the
+  game is over); the random state is left out.
+- **Code:** `src/games/xepchu/` (board, rules, dictionary, bots, words, tutorial), `src/ui/xepchu/` (the board
+  screen and the dictionary loader).

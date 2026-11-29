@@ -1,0 +1,393 @@
+/* ===== Xếp Chữ (XepChuScreen.tsx); the screen, log and hand panel come from tienlen.css ===== */
+
+.xc-screen {
+  --xc-ink: #2b2420;
+  --xc-paper: #f6ecd4;
+}
+
+/* The scores: everyone in a row, the player to move outlined. */
+.xc-scores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xc-score {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 6px;
+  padding: 6px 8px;
+  border: 2px solid var(--ink);
+  border-top: 5px solid var(--player);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.xc-score > :first-child {
+  grid-row: 1 / 3;
+}
+
+.xc-score.current {
+  box-shadow: 0 0 0 3px var(--gold);
+}
+
+.xc-score.away {
+  opacity: 0.6;
+}
+
+.xc-score-name {
+  font-weight: 700;
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xc-score-points {
+  grid-row: 1 / 3;
+  grid-column: 3;
+  font-size: 1.3rem;
+  font-family: 'Playfair Display', Georgia, serif;
+}
+
+.xc-score-tiles {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.xc-score-tiles::after {
+  content: ' ▢';
+}
+
+/* The board: 13×13 squares of paper, the bonus squares in the folk colors. */
+/* The board fits above the rack panel (which stays at the bottom of the screen while you place tiles). */
+.xc-board-wrap {
+  width: min(100%, 620px, max(300px, calc(100dvh - 340px)));
+  container-type: inline-size;
+}
+
+.xc-board {
+  display: grid;
+  grid-template-columns: repeat(13, 1fr);
+  gap: 1.5px;
+  padding: 4px;
+  border: 2.5px solid var(--xc-ink);
+  border-radius: 8px;
+  background: #8a6a45;
+  box-shadow: 4px 4px 0 var(--xc-ink);
+}
+
+.xc-square {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  background: var(--xc-paper);
+  color: var(--xc-ink);
+  font: inherit;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.xc-square:disabled {
+  cursor: default;
+}
+
+.xc-square.b-TW {
+  background: #2f4f8f;
+  color: #fbf6e8;
+}
+
+.xc-square.b-DW {
+  background: #5f8f4a;
+  color: #fbf6e8;
+}
+
+.xc-square.b-TL {
+  background: #c8372d;
+  color: #fbf6e8;
+}
+
+.xc-square.b-DL {
+  background: #ecd28f;
+}
+
+.xc-bonus-label {
+  font-size: clamp(5px, 1.55cqw, 10px);
+  font-weight: 800;
+  line-height: 1;
+  text-align: center;
+}
+
+.xc-lotus {
+  color: #f3b6c4;
+  font-size: clamp(12px, 5cqw, 30px);
+  line-height: 1;
+}
+
+/* A square you can put the tile you picked up on. */
+.xc-square.target:hover,
+.xc-square.target:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.xc-square:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+/* A lesson points at these squares. */
+.xc-square.glow {
+  animation: xc-glow 1.2s ease-in-out infinite;
+}
+
+@keyframes xc-glow {
+  50% {
+    box-shadow: inset 0 0 0 3px #d9ae4f;
+  }
+}
+
+/* Tiles: cream wood with an ink letter and its points. */
+.xc-tile {
+  position: absolute;
+  inset: 1px;
+  display: grid;
+  place-items: center;
+  border-radius: 3px;
+  background: linear-gradient(#fdf3d6, #efd9a4);
+  box-shadow:
+    inset 0 -2px 0 rgba(122, 82, 40, 0.45),
+    0 1px 0 rgba(43, 36, 32, 0.4);
+  color: var(--xc-ink);
+}
+
+.xc-tile-letter {
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: clamp(9px, 4.2cqw, 26px);
+  font-weight: 900;
+  line-height: 1;
+}
+
+.xc-tile-points {
+  position: absolute;
+  right: 8%;
+  bottom: 4%;
+  font-size: clamp(5px, 1.5cqw, 9px);
+  font-weight: 800;
+}
+
+.xc-tile.blank .xc-tile-letter {
+  color: #a14e3c;
+}
+
+/* Tiles placed this turn, not played yet. */
+.xc-square.pending .xc-tile {
+  background: linear-gradient(#fff6c9, #f2d36b);
+  box-shadow:
+    inset 0 0 0 2px var(--accent),
+    0 1px 0 rgba(43, 36, 32, 0.4);
+}
+
+/* The last move: a gold edge. */
+.xc-square.last .xc-tile {
+  box-shadow:
+    inset 0 0 0 2px #d9ae4f,
+    inset 0 -2px 0 rgba(122, 82, 40, 0.45);
+}
+
+.xc-bagline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 2px 0 0;
+}
+
+.xc-turn {
+  margin: 0;
+}
+
+/* Your rack: seven big tiles. */
+.xc-me {
+  container-type: inline-size;
+}
+
+.xc-rack {
+  display: flex;
+  justify-content: center;
+  gap: clamp(4px, 1.5cqw, 10px);
+  padding-top: 10px;
+}
+
+.xc-rack-tile,
+.xc-rack-gap {
+  position: relative;
+  width: clamp(38px, 12cqw, 60px);
+  aspect-ratio: 1;
+  container-type: inline-size;
+}
+
+.xc-rack-tile {
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  transition: transform calc(0.12s * var(--fx, 1)) ease-out;
+}
+
+.xc-rack-tile .xc-tile {
+  inset: 0;
+  border-radius: 6px;
+}
+
+.xc-rack-tile .xc-tile-letter {
+  font-size: 58cqw;
+}
+
+.xc-rack-tile .xc-tile-points {
+  font-size: 22cqw;
+}
+
+.xc-rack-gap {
+  border: 2px dashed rgba(122, 82, 40, 0.35);
+  border-radius: 6px;
+}
+
+.xc-rack-tile.chosen {
+  transform: translateY(-10px);
+}
+
+.xc-rack-tile.chosen .xc-tile,
+.xc-rack-tile.swap .xc-tile {
+  box-shadow:
+    0 0 0 3px var(--accent),
+    inset 0 -2px 0 rgba(122, 82, 40, 0.45);
+}
+
+.xc-rack-tile.swap {
+  transform: translateY(-6px) rotate(-4deg);
+}
+
+.xc-rack-tile.used {
+  opacity: 0.25;
+}
+
+.xc-rack-tile:disabled {
+  cursor: default;
+}
+
+.xc-rack-tile:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.xc-problem {
+  color: var(--accent);
+}
+
+.xc-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Four buttons in one row on a phone. */
+.xc-actions button {
+  padding: 8px 10px;
+  font-size: 0.9rem;
+}
+
+@container (max-width: 420px) {
+  .xc-actions button {
+    flex: 1 1 auto;
+    padding: 8px 6px;
+  }
+}
+
+/* Choosing a blank's letter. */
+.xc-letters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.xc-letters p {
+  margin: 0;
+  font-weight: 800;
+}
+
+.xc-letters > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 6px;
+}
+
+.xc-letter {
+  min-height: 40px;
+  border: 2px solid var(--xc-ink);
+  border-radius: 6px;
+  background: linear-gradient(#fdf3d6, #efd9a4);
+  color: var(--xc-ink);
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: 1.2rem;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.xc-letters > .secondary {
+  align-self: flex-end;
+}
+
+.xc-winner {
+  margin: 0 0 10px;
+  font-weight: 700;
+}
+
+/* The hub's card for Xếp Chữ: a few tiles on the board. */
+.hub-game-art.xc-hub-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: #8a6a45;
+  background-image: var(--paper);
+}
+
+.xc-hub-tile {
+  position: relative;
+  width: clamp(36px, 11%, 56px);
+  aspect-ratio: 1;
+  container-type: inline-size;
+  transform: rotate(calc((var(--k) - 1.5) * 4deg)) translateY(calc((var(--k) - 1.5) * (var(--k) - 1.5) * 2px));
+}
+
+.xc-hub-tile .xc-tile {
+  inset: 0;
+  border-radius: 6px;
+}
+
+.xc-hub-tile .xc-tile-letter {
+  font-size: 58cqw;
+}
+
+.xc-hub-tile .xc-tile-points {
+  font-size: 22cqw;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xc-square.glow {
+    animation: none;
+    box-shadow: inset 0 0 0 3px #d9ae4f;
+  }
+}

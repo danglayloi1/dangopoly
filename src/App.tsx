@@ -24,6 +24,10 @@ import { createPhao, type PhaoState } from './games/phao/game';
 import { PHAO_TEXT } from './games/phao/text';
 import { PhaoScreen } from './ui/phao/PhaoScreen';
 import { PhaoLesson } from './ui/phao/PhaoLesson';
+import { createXepChu, type XepChuState } from './games/xepchu/game';
+import { XEPCHU_TEXT } from './games/xepchu/text';
+import { XepChuScreen } from './ui/xepchu/XepChuScreen';
+import { XepChuLesson } from './ui/xepchu/XepChuLesson';
 import { TIENLEN_TEXT } from './games/tienlen/text';
 import type { GameKind } from './net/protocol';
 import { MenuScreen } from './ui/MenuScreen';
@@ -51,8 +55,8 @@ export default function App() {
  * The entry screen, the hub (pick a game), and Dangopoly's menu with the screens reached from it
  * (a game or a room is shown on top of them).
  */
-type Screen = 'title' | 'hub' | 'menu' | 'local' | 'bots' | 'online' | 'records' | 'settings' | 'tienlen' | 'tienlenBots' | 'tienlenOnline' | 'eights' | 'eightsBots' | 'eightsOnline' | 'maume' | 'maumeBots' | 'maumeOnline' | 'phao' | 'phaoBots' | 'phaoOnline';
-type CardGame = 'tienlen' | 'eights' | 'maume' | 'phao';
+type Screen = 'title' | 'hub' | 'menu' | 'local' | 'bots' | 'online' | 'records' | 'settings' | 'tienlen' | 'tienlenBots' | 'tienlenOnline' | 'eights' | 'eightsBots' | 'eightsOnline' | 'maume' | 'maumeBots' | 'maumeOnline' | 'phao' | 'phaoBots' | 'phaoOnline' | 'xepchu' | 'xepchuBots' | 'xepchuOnline';
+type CardGame = 'tienlen' | 'eights' | 'maume' | 'phao' | 'xepchu';
 
 /**
  * Each screen, game and room gets a browser history entry, so the phone's back button moves
@@ -94,6 +98,7 @@ function Screens() {
   const [eights, setEights] = useState<EightsState | null>(null);
   const [maume, setMauMe] = useState<MauMeState | null>(null);
   const [phao, setPhao] = useState<PhaoState | null>(null);
+  const [xepchu, setXepChu] = useState<XepChuState | null>(null);
   const [lesson, setLesson] = useState<CardGame | null>(null); // a card game's guided first game
   // An unfinished game from an earlier visit, offered on the menu.
   const [saved, setSaved] = useState<SaveFile | null>(loadSavedGame);
@@ -183,6 +188,14 @@ function Screens() {
     setGameNumber((n) => n + 1);
   };
 
+  /** A Xếp Chữ match, the same way. */
+  const startXepChu = (players: NewTienLenPlayer[]) => {
+    history.replaceState({ dangopoly: 'game' } satisfies NavState, '');
+    direction.current = 'rise';
+    setXepChu(createXepChu({ players, seed: crypto.getRandomValues(new Uint32Array(1))[0] }));
+    setGameNumber((n) => n + 1);
+  };
+
   // A new room's link only goes in the address once the room exists (see onCreated).
   const openRoom = (code: string, creating: boolean, kind: GameKind = 'dangopoly') => {
     direction.current = 'rise';
@@ -205,6 +218,7 @@ function Screens() {
       setEights(null);
       setMauMe(null);
       setPhao(null);
+      setXepChu(null);
       setLesson(null);
       setSaved(loadSavedGame());
       const code = roomInUrl();
@@ -283,6 +297,14 @@ function Screens() {
     }
   };
 
+  const leaveXepChu = () => {
+    if (navState()?.dangopoly === 'game') history.back();
+    else {
+      setXepChu(null);
+      toHub();
+    }
+  };
+
   const leaveRoom = (kind: GameKind) => {
     if (navState()?.dangopoly === 'room') history.back();
     else {
@@ -323,6 +345,12 @@ function Screens() {
   if (lesson === 'eights') {
     return shown(`lesson-${gameNumber}`, <EightsLesson onLeave={leaveLesson} onPlay={() => lessonToBots('eights')} />);
   }
+  if (lesson === 'xepchu') {
+    return shown(`lesson-${gameNumber}`, <XepChuLesson onLeave={leaveLesson} onPlay={() => lessonToBots('xepchu')} />);
+  }
+  if (xepchu) {
+    return shown(`xepchu-${gameNumber}`, <XepChuScreen initial={xepchu} onLeave={leaveXepChu} />);
+  }
   if (lesson === 'phao') {
     return shown(`lesson-${gameNumber}`, <PhaoLesson onLeave={leaveLesson} onPlay={() => lessonToBots('phao')} />);
   }
@@ -360,6 +388,7 @@ function Screens() {
             onEights={() => go('eights')}
             onMauMe={() => go('maume')}
             onPhao={() => go('phao')}
+            onXepChu={() => go('xepchu')}
             onSettings={() => go('settings')}
             onBack={toTitle}
           />
@@ -383,6 +412,26 @@ function Screens() {
             onTutorial={() => startLesson('eights')}
             onBack={toHub}
           />
+        );
+      case 'xepchu':
+        return (
+          <CardGameMenu
+            text={XEPCHU_TEXT[uiLang]}
+            onBots={() => go('xepchuBots')}
+            onOnline={() => go('xepchuOnline')}
+            onTutorial={() => startLesson('xepchu')}
+            onBack={toHub}
+          />
+        );
+      case 'xepchuBots':
+        return <TienLenSetup title={XEPCHU_TEXT[uiLang].name} onStart={startXepChu} onBack={back} />;
+      case 'xepchuOnline':
+        return (
+          <main className="setup">
+            <ScreenTop title={`${XEPCHU_TEXT[uiLang].name} · ${XEPCHU_TEXT[uiLang].online}`} onBack={back} />
+            <OnlineCard onCreateRoom={() => openRoom(newRoomCode(), true, 'xepchu')} onJoinRoom={(code) => openRoom(code, false)} />
+            <RoomList onOpen={(code) => openRoom(code, false)} />
+          </main>
         );
       case 'phao':
         return (

@@ -11,6 +11,7 @@ import { TIENLEN_TEXT } from '../games/tienlen/text';
 import { EIGHTS_TEXT } from '../games/eights/text';
 import { MAUME_TEXT } from '../games/maume/text';
 import { PHAO_TEXT } from '../games/phao/text';
+import { XEPCHU_TEXT } from '../games/xepchu/text';
 import { forgetSeat } from '../net/seats';
 import type { RoomState } from '../net/useRoom';
 import { LangSwitch, ThemeButton } from './Header';
@@ -107,7 +108,9 @@ export function Lobby({ code, creating, kind, state, onLeave }: Props) {
               ? MAUME_TEXT[uiLang].inRoom(code)
               : kind === 'phao'
                 ? PHAO_TEXT[uiLang].inRoom(code)
-                : TIENLEN_TEXT[uiLang].inRoom(code)}</h1>
+                : kind === 'xepchu'
+                  ? XEPCHU_TEXT[uiLang].inRoom(code)
+                  : TIENLEN_TEXT[uiLang].inRoom(code)}</h1>
       {status !== 'open' && (
         <p className="connection-note" role="status">
           {status === 'connecting' ? t.connecting : t.reconnecting}

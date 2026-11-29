@@ -4,6 +4,9 @@ import { playableCards } from '../src/games/eights/game';
 import type { Lesson } from '../src/games/lesson';
 import { MAUME_LESSON } from '../src/games/maume/lesson';
 import { PHAO_LESSON } from '../src/games/phao/lesson';
+import { DAWG, ROOT } from '../src/games/xepchu/dawg';
+import { xepChuLesson } from '../src/games/xepchu/lesson';
+import { unpackDictionary } from '../src/games/xepchu/words';
 import { canPlay as phaoCanPlay, foodPairs } from '../src/games/phao/game';
 import { playableCards as mauMePlayable } from '../src/games/maume/game';
 import { TIENLEN_LESSON } from '../src/games/tienlen/lesson';
@@ -114,6 +117,30 @@ describe('the card game lessons', () => {
     if (pair.type !== 'PAIR') throw new Error('not a pair');
     expect(PHAO_LESSON.same({ type: 'PAIR', cards: [pair.cards[1], pair.cards[0]], target: 1 }, pair)).toBe(true);
     expect(PHAO_LESSON.same({ type: 'PAIR', cards: pair.cards, target: 0 }, pair)).toBe(false);
+  });
+
+  it('Xếp Chữ: every step is a legal move on the squares it points at, with the scores it promises', () => {
+    const lesson = xepChuLesson(unpackDictionary(DAWG, ROOT));
+    let s = lesson.start('vi');
+    for (const step of lesson.steps) {
+      const move = step.expect;
+      if (move?.type === 'PLACE') expect([...(step.glow ?? [])].sort()).toEqual(move.placements.map((p) => p.square).sort());
+      if (move) {
+        expect(s.current).toBe(0);
+        s = lesson.apply(s, move); // throws if the move isn't legal
+      }
+      for (const reply of step.replies ?? []) {
+        expect(s.current).toBe(1);
+        s = lesson.apply(s, reply);
+      }
+    }
+    const placed = s.log.filter((e) => e.type === 'placed');
+    expect(placed.map((e) => (e.type === 'placed' ? e.words : []))).toEqual([['CAT'], ['HAT'], ['CATS'], ['TO', 'TO']]);
+    expect(placed.map((e) => (e.type === 'placed' ? e.points : 0))).toEqual([10, 6, 6, 8]);
+    // The same tiles in any order match the step.
+    const cat = lesson.steps[1].expect!;
+    if (cat.type !== 'PLACE') throw new Error('not a move');
+    expect(lesson.same({ type: 'PLACE', placements: [...cat.placements].reverse() }, cat)).toBe(true);
   });
 
   it('a move is matched to the step: the same cards in any order; an 8 with any suit', () => {

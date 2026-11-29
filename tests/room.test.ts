@@ -28,6 +28,8 @@ import {
   view,
   cleanMauMeAction,
   cleanPhaoAction,
+  cleanXepChuAction,
+  HIDDEN_TILE,
 } from '../server/room';
 import { kindOf as phaoKind, pick as pickPhao } from '../src/games/phao/cards';
 import { parseCard as parseColorCard } from '../src/games/maume/cards';
@@ -325,7 +327,7 @@ describe('Crazy Eights rooms', () => {
     expect(lan.rngState).toBe(0);
   });
 
-  it("the card someone just drew stays theirs", () => {
+  it('the card someone just drew stays theirs', () => {
     const room = dealt(DANG, LAN);
     const s = room.eights!;
     // Đăng draws a card that fits, so it waits for him to play it or pass.
@@ -526,6 +528,76 @@ describe('Pháo Tết rooms', () => {
   });
 });
 
+describe('Xếp Chữ rooms', () => {
+  function wordLobby(...profiles: Profile[]): RoomState {
+    const random = fakeRandom();
+    let { room } = newRoom('XEP234', profiles[0], random, 'xepchu');
+    for (const p of profiles.slice(1)) room = must(join(room, p, random)).room;
+    return room;
+  }
+  const dealt = (...profiles: Profile[]) => must(start(wordLobby(...profiles), 0, undefined, 'inOrder', fakeRandom()));
+
+  it('start with no options: seven tiles each, an empty board', () => {
+    const room = dealt(DANG, LAN, MINH);
+    expect(kindOf(room)).toBe('xepchu');
+    expect(room.xepchu!.players.map((p) => p.rack.length)).toEqual([7, 7, 7]);
+    expect(room.xepchu!.board.every((t) => !t)).toBe(true);
+    expect(join(room, HOA, fakeRandom())).toEqual({ ok: false, error: 'started' });
+  });
+
+  it('each phone sees only its own rack and how many tiles the bag holds; everything once the game is over', () => {
+    const room = dealt(DANG, LAN, MINH);
+    const lan = view(room, 1, new Set([0, 1, 2])).xepchu!;
+    expect(lan.players[1].rack).toEqual(room.xepchu!.players[1].rack);
+    expect(lan.players[0].rack.every((t) => t === HIDDEN_TILE) && lan.players[0].rack.length === 7).toBe(true);
+    expect(lan.bag.every((t) => t === HIDDEN_TILE) && lan.bag.length === room.xepchu!.bag.length).toBe(true);
+    expect(lan.rngState).toBe(0);
+    const over = { ...room, xepchu: { ...room.xepchu!, phase: 'over' as const } };
+    expect(view(over, 1, new Set([0, 1, 2])).xepchu!.players[0].rack).toEqual(room.xepchu!.players[0].rack);
+  });
+
+  it('checks words with the dictionary; only the player to move plays; only the host deals again', () => {
+    const room = dealt(DANG, LAN);
+    const s = room.xepchu!;
+    const withRack = { ...room, xepchu: { ...s, current: 0, players: s.players.map((p, i) => (i === 0 ? { ...p, rack: [...'CATXYZQ'] } : p)) } };
+    const cat = [0, 1, 2].map((k) => ({ square: 6 * 13 + 5 + k, tile: 'CAT'[k] }));
+    expect(act(withRack, 1, { type: 'PLACE', placements: cat })).toEqual({ ok: false, error: 'notYourMove' });
+    const played = must(act(withRack, 0, { type: 'PLACE', placements: cat }));
+    expect(played.xepchu!.scores[0]).toBe(10);
+    const nonsense = [0, 1, 2].map((k) => ({ square: 6 * 13 + 5 + k, tile: 'XYZ'[k] }));
+    expect(act(withRack, 0, { type: 'PLACE', placements: nonsense })).toEqual({ ok: false, error: 'notAllowed' });
+    const over = { ...room, xepchu: { ...s, phase: 'over' as const } };
+    expect(act(over, 1, { type: 'NEXT_GAME' })).toEqual({ ok: false, error: 'notHost' });
+    expect(must(act(over, 0, { type: 'NEXT_GAME' })).xepchu!.game).toBe(2);
+    expect(must(rematch(over, 0)).xepchu).toBeNull();
+  });
+
+  it('refuses moves that are not tiles laid, a swap, a pass or a new deal', () => {
+    expect(cleanXepChuAction({ type: 'PLACE', placements: [{ square: 169, tile: 'A' }] })).toBeNull();
+    expect(cleanXepChuAction({ type: 'PLACE', placements: [{ square: 5, tile: 'ab' }] })).toBeNull();
+    expect(cleanXepChuAction({ type: 'PLACE', placements: [{ square: 5, tile: '?' }] })).toBeNull(); // a blank needs its letter
+    expect(cleanXepChuAction({ type: 'EXCHANGE', tiles: [] })).toBeNull();
+    expect(cleanXepChuAction({ type: 'ROLL' })).toBeNull();
+    expect(cleanXepChuAction({ type: 'PLACE', placements: [{ square: 5, tile: '?', letter: 'E', extra: 1 }] })).toEqual({
+      type: 'PLACE',
+      placements: [{ square: 5, tile: '?', letter: 'E' }],
+    });
+    expect(cleanXepChuAction({ type: 'EXCHANGE', tiles: ['Q', '?'] })).toEqual({ type: 'EXCHANGE', tiles: ['Q', '?'] });
+  });
+
+  it('plays its computer players within its search limit, and lists itself as Xếp Chữ', () => {
+    let room = wordLobby(DANG);
+    room = must(addBot(room, 0, 'hard', fakeRandom()));
+    room = must(start(room, 0, undefined, 'inOrder', fakeRandom()));
+    room = { ...room, xepchu: { ...room.xepchu!, current: 1 } };
+    expect(botWaitMs(room, room.xepchu!)).toBeGreaterThan(0);
+    const moved = playBot(room)!;
+    expect(moved.xepchu!.log.length).toBeGreaterThan(room.xepchu!.log.length);
+    expect(botWaitMs({ ...room, xepchu: { ...room.xepchu!, current: 0 } }, room.xepchu!)).toBeNull();
+    expect(listing(room, new Set([0]), 0)).toMatchObject({ kind: 'xepchu', stage: 'playing', round: 1 });
+  });
+});
+
 describe('starting', () => {
   it('only the host can start, with at least 2 players and sensible money', () => {
     expect(start(lobby(DANG, LAN), 1, 15_000_000, 'inOrder', fakeRandom())).toEqual({ ok: false, error: 'notHost' });
@@ -594,7 +666,12 @@ describe('moves', () => {
     expect(cleanAction({ type: 'BUILD_HOUSE', space: 40 })).toBeNull();
     expect(cleanAction({ type: 'HACK' })).toBeNull();
     expect(cleanAction({ type: 'PROPOSE_TRADE', offer: { from: 0, to: 1, give: { spaces: [1], cash: 0, jailCards: 0 } } })).toBeNull();
-    expect(cleanAction({ type: 'PROPOSE_TRADE', offer: { from: 0, to: 1, give: { spaces: [1], cash: -5, jailCards: 0 }, take: { spaces: [], cash: 0, jailCards: 0 } } })).toBeNull();
+    expect(
+      cleanAction({
+        type: 'PROPOSE_TRADE',
+        offer: { from: 0, to: 1, give: { spaces: [1], cash: -5, jailCards: 0 }, take: { spaces: [], cash: 0, jailCards: 0 } },
+      }),
+    ).toBeNull();
     expect(cleanAction(null)).toBeNull();
   });
 
@@ -609,8 +686,7 @@ describe('moves', () => {
 
 describe('game types online', () => {
   const T0 = 1_000_000;
-  const timed = () =>
-    must(start(lobby(DANG, LAN), 0, 15_000_000, 'inOrder', fakeRandom(), { mode: { kind: 'time', minutes: 20 }, festivals: true }, T0));
+  const timed = () => must(start(lobby(DANG, LAN), 0, 15_000_000, 'inOrder', fakeRandom(), { mode: { kind: 'time', minutes: 20 }, festivals: true }, T0));
 
   it('start the game type the host chose, and refuse ones the game does not offer', () => {
     const room = must(start(lobby(DANG, LAN), 0, 15_000_000, 'inOrder', fakeRandom(), { mode: { kind: 'rounds', rounds: 15 }, festivals: false }));
