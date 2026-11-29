@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { tienLenBotAction } from '../../games/tienlen/bot';
 import { cardName, type Card } from '../../games/tienlen/cards';
 import { comboOf, type Combo } from '../../games/tienlen/combos';
-import { applyTienLen, canPass, legalPlays, type TienLenAction, type TienLenLog, type TienLenState } from '../../games/tienlen/game';
+import { applyTienLen, canPass, canPlayCards, legalPlays, type TienLenAction, type TienLenLog, type TienLenState } from '../../games/tienlen/game';
 import { placeName, TIENLEN_TEXT, type TienLenText } from '../../games/tienlen/text';
 import { useLang } from '../../i18n/LangContext';
 import { speedFactor } from '../animation';
@@ -66,7 +66,7 @@ export function TienLenScreen({ initial, onLeave }: { initial: TienLenState; onL
   // Dev only: lets the screenshot script see and drive the game.
   useEffect(() => {
     if (!import.meta.env.DEV) return;
-    (window as unknown as { __tienlen?: unknown }).__tienlen = { get: () => state, act };
+    (window as unknown as { __tienlen?: unknown }).__tienlen = { get: () => state, act, set: setState };
   }, [state]);
 
   return <TienLenTable state={state} me={0} onAct={act} onLeave={onLeave} leaveLabel={TIENLEN_TEXT[uiLang].toMenu} canDeal />;
@@ -131,7 +131,7 @@ export function TienLenTable({
   // Hints: the cheapest plays first (lowest top card, then fewest cards).
   const hints = useMemo(() => [...plays].sort((a, b) => a.top - b.top || a.cards.length - b.cards.length), [plays]);
   const chosen = selected.length > 0 ? comboOf(selected) : null;
-  const legal = chosen !== null && plays.some((p) => p.cards.length === chosen.cards.length && p.cards.every((c) => chosen.cards.includes(c)));
+  const legal = myTurn && chosen !== null && canPlayCards(state, selected);
 
   const toggle = (card: Card) => setSelected((sel) => (sel.includes(card) ? sel.filter((c) => c !== card) : [...sel, card]));
   const hint = () => {

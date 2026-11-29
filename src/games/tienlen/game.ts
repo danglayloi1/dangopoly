@@ -118,6 +118,20 @@ export function legalPlays(state: TienLenState): Combo[] {
   return combosIn(state.players[state.current].hand).filter((c) => fits(state, c));
 }
 
+/**
+ * Whether the current player may play exactly these cards now: they hold them, they make a combo, and it
+ * beats the table (or leads, including the card the first play needs). Any suits will do: unlike
+ * legalPlays, which lists each run once (with the lowest suits below its top card), this checks the
+ * cards themselves.
+ */
+export function canPlayCards(state: TienLenState, cards: readonly Card[]): boolean {
+  if (state.phase !== 'playing') return false;
+  const hand = state.players[state.current].hand;
+  if (!cards.every((c) => hand.includes(c))) return false;
+  const combo = comboOf(cards);
+  return combo !== null && fits(state, combo);
+}
+
 /** Whether the current player may pass: not when leading a round. */
 export const canPass = (state: TienLenState): boolean => state.phase === 'playing' && state.table !== null;
 
