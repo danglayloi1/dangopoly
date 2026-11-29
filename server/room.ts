@@ -29,6 +29,11 @@ import { applyMauMe, createMauMe, MauMeError, type MauMeAction, type MauMeState 
 import { phaoBotAction } from '../src/games/phao/bot';
 import { DECK_SIZE as PHAO_DECK_SIZE } from '../src/games/phao/cards';
 import { applyPhao, createPhao, PhaoError, type PhaoAction, type PhaoState } from '../src/games/phao/game';
+import { RACK_SIZE as XEPCHU_RACK, SQUARES as XEPCHU_SQUARES } from '../src/games/xepchu/board';
+import { xepChuBotAction } from '../src/games/xepchu/bot';
+import { DAWG, ROOT } from '../src/games/xepchu/dawg';
+import { applyXepChu, createXepChu, XepChuError, type XepChuAction, type XepChuState } from '../src/games/xepchu/game';
+import { unpackDictionary } from '../src/games/xepchu/words';
 import {
   CHAT_KEEP,
   CHAT_MAX_LENGTH,
@@ -62,6 +67,7 @@ export interface RoomState {
   eights?: EightsState | null; // Crazy Eights
   maume?: MauMeState | null; // Màu Mè
   phao?: PhaoState | null; // Pháo Tết
+  xepchu?: XepChuState | null; // Xếp Chữ
   firstTurn: FirstTurnRound[] | null;
   chat?: ChatMessage[]; // missing in rooms saved before chat
   listed?: boolean; // in the public room list; missing means yes (rooms are listed unless the host hides them)
@@ -89,20 +95,33 @@ const TIENLEN_BOT_MS = 1_100; // the last play lands on the table, then the usua
 
 export const kindOf = (room: RoomState): GameKind => room.kind ?? 'dangopoly';
 /** Whether a game is being played in the room (or has been, until the host takes it back to the lobby). */
-export const started = (room: RoomState): boolean => room.game !== null || Boolean(room.tienlen) || Boolean(room.eights) || Boolean(room.maume) || Boolean(room.phao);
+export const started = (room: RoomState): boolean =>
+  room.game !== null || Boolean(room.tienlen) || Boolean(room.eights) || Boolean(room.maume) || Boolean(room.phao) || Boolean(room.xepchu);
 
 /** The game being played, whichever it is (the room's alarm compares it before and after a change). */
-export const currentGame = (room: RoomState): GameState | TienLenState | EightsState | MauMeState | PhaoState | null =>
-  room.tienlen ?? room.eights ?? room.maume ?? room.phao ?? room.game;
+export type AnyGame = GameState | TienLenState | EightsState | MauMeState | PhaoState | XepChuState;
+export const currentGame = (room: RoomState): AnyGame | null => room.tienlen ?? room.eights ?? room.maume ?? room.phao ?? room.xepchu ?? room.game;
 
 // Crazy Eights's, Màu Mè's and Pháo Tết's bots wait as long as Tiến lên's: the card lands, then the usual pause.
 const CARD_FIRST_MOVE_MS = TIENLEN_FIRST_MOVE_MS;
 const CARD_BOT_MS = TIENLEN_BOT_MS;
 const PHAO_BANG_MS = 1_400; // Pháo Tết: a firecracker going off (or put out) plays out first
+const XEPCHU_BOT_MS = 1_600; // Xếp Chữ: a word is read before the next one
+
+/** Xếp Chữ's dictionary, unpacked once when the server starts (a few milliseconds). */
+const XEPCHU_WORDS = unpackDictionary(DAWG, ROOT);
+/**
+ * How far a computer player's search may go in a room: the server's computer time per message is short,
+ * so it plays the best move found within that (it finds the very best about five times in six).
+ */
+const XEPCHU_SEARCH_LIMIT = 8_000;
 
 export function newRoom(code: string, host: Profile, random: Randomness, kind: GameKind = 'dangopoly'): { room: RoomState; key: string } {
   const key = random.key();
-  return { room: { code, kind, host: 0, seats: [{ ...host, key }], game: null, tienlen: null, eights: null, maume: null, phao: null, firstTurn: null }, key };
+  return {
+    room: { code, kind, host: 0, seats: [{ ...host, key }], game: null, tienlen: null, eights: null, maume: null, phao: null, xepchu: null, firstTurn: null },
+    key,
+  };
 }
 
 /** A profile from a message, tidied up, or null if it can't be used. */
@@ -221,6 +240,10 @@ export function start(
     const players = room.seats.map(({ name, token, color, bot }) => ({ name, token, color, ...(bot ? { bot } : {}) }));
     return ok({ ...room, phao: createPhao({ players, seed: random.seed() }), firstTurn: null });
   }
+  if (kindOf(room) === 'xepchu') {
+    const players = room.seats.map(({ name, token, color, bot }) => ({ name, token, color, ...(bot ? { bot } : {}) }));
+    return ok({ ...room, xepchu: createXepChu({ players, seed: random.seed() }), firstTurn: null });
+  }
   if (!Number.isInteger(startingCash) || (startingCash as number) < MIN_STARTING_CASH || (startingCash as number) > MAX_STARTING_CASH) {
     return fail('badMessage');
   }
@@ -265,7 +288,10 @@ export function start(
  */
 export function cleanChat(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
-  const text = raw.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim();
+  const text = raw
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (text === '') return null;
   return [...text].slice(0, CHAT_MAX_LENGTH).join('');
 }
@@ -283,9 +309,28 @@ export function chat(room: RoomState, seat: number, raw: unknown, now: number = 
 /** After a game, the host takes the room back to the lobby: same seats, choices and host; a new game can start. */
 export function rematch(room: RoomState, seat: number): Result<RoomState> {
   if (seat !== room.host) return fail('notHost');
-  const over = room.game?.phase.kind === 'gameOver' || room.tienlen?.phase === 'over' || room.eights?.phase === 'over' || room.maume?.phase === 'over' || room.phao?.phase.kind === 'over';
+  const over =
+    room.game?.phase.kind === 'gameOver' ||
+    room.tienlen?.phase === 'over' ||
+    room.eights?.phase === 'over' ||
+    room.maume?.phase === 'over' ||
+    room.phao?.phase.kind === 'over' ||
+    room.xepchu?.phase === 'over';
   if (!over) return fail('notAllowed');
-  return ok({ ...room, game: null, tienlen: null, eights: null, maume: null, phao: null, firstTurn: null });
+  return ok({ ...room, game: null, tienlen: null, eights: null, maume: null, phao: null, xepchu: null, firstTurn: null });
+}
+
+/** Xếp Chữ: tiles laid, a swap or a pass from the phone whose turn it is (checked against the dictionary); a new deal from the host. */
+function actXepChu(room: RoomState, state: XepChuState, seat: number, raw: unknown): Result<RoomState> {
+  const action = cleanXepChuAction(raw);
+  if (!action) return fail('badMessage');
+  if (action.type === 'NEXT_GAME' ? seat !== room.host : seat !== state.current) return fail(action.type === 'NEXT_GAME' ? 'notHost' : 'notYourMove');
+  try {
+    return ok({ ...room, xepchu: applyXepChu(state, action, XEPCHU_WORDS) });
+  } catch (e) {
+    if (e instanceof XepChuError) return fail('notAllowed');
+    throw e;
+  }
 }
 
 /** Pháo Tết: a card, a pair, a draw or hiding a firecracker from the phone whose turn it is; a new deal from the host. */
@@ -350,6 +395,7 @@ export function act(room: RoomState, seat: number, raw: unknown, now: number = D
   if (room.eights) return actEights(room, room.eights, seat, raw);
   if (room.maume) return actMauMe(room, room.maume, seat, raw);
   if (room.phao) return actPhao(room, room.phao, seat, raw);
+  if (room.xepchu) return actXepChu(room, room.xepchu, seat, raw);
   if (!room.game) return fail('notAllowed');
   const action = cleanAction(raw);
   if (!action) return fail('badMessage');
@@ -391,6 +437,10 @@ export function playBot(room: RoomState, now: number = Date.now()): RoomState | 
     const move = phaoBotAction(room.phao);
     return move ? { ...room, phao: applyPhao(room.phao, move) } : null;
   }
+  if (room.xepchu) {
+    const move = xepChuBotAction(room.xepchu, XEPCHU_WORDS, XEPCHU_SEARCH_LIMIT);
+    return move ? { ...room, xepchu: applyXepChu(room.xepchu, move, XEPCHU_WORDS) } : null;
+  }
   const action = room.game && botAction(room.game);
   if (!room.game || !action) return null;
   const { mode } = room.game.rules;
@@ -409,7 +459,13 @@ export function playBot(room: RoomState, now: number = Date.now()): RoomState | 
  * last move has to play out on the phones first (`before` is the game before it), then a short pause,
  * just as on one device. Phones set to faster animations simply finish sooner.
  */
-export function botWaitMs(room: RoomState, before: GameState | TienLenState | EightsState | MauMeState | PhaoState | null): number | null {
+export function botWaitMs(room: RoomState, before: AnyGame | null): number | null {
+  if (room.xepchu) {
+    // Whose move it is decides whether to wait; the move itself is only searched for when the alarm rings.
+    const s = room.xepchu;
+    if (s.phase !== 'playing' || !s.players[s.current].bot) return null;
+    return before === null || (before as XepChuState).game !== s.game ? CARD_FIRST_MOVE_MS : XEPCHU_BOT_MS;
+  }
   if (room.phao) {
     if (!phaoBotAction(room.phao)) return null;
     if (before === null || (before as PhaoState).game !== room.phao.game) return CARD_FIRST_MOVE_MS;
@@ -432,7 +488,12 @@ export function botWaitMs(room: RoomState, before: GameState | TienLenState | Ei
   if (!room.game || !action) return null;
   if (!before || !('round' in before)) return room.firstTurn ? FIRST_BOT_MOVE_AFTER_DICE_MS : FIRST_BOT_MOVE_MS;
   const entries = newLogEntries(before.log, room.game.log);
-  return showMs(entries, before.players.map((p) => p.position)) + botPauseMs(action);
+  return (
+    showMs(
+      entries,
+      before.players.map((p) => p.position),
+    ) + botPauseMs(action)
+  );
 }
 
 /** The host shows the room in the public room list, or hides it (then only its link opens it). */
@@ -448,7 +509,7 @@ export function setListed(room: RoomState, seat: number, listed: unknown): Resul
  */
 export function listing(room: RoomState, online: ReadonlySet<number>, watchers: number, now: number = Date.now()): RoomListing | null {
   if (room.listed === false || online.size === 0) return null;
-  const cards = room.tienlen ?? room.eights ?? room.maume ?? room.phao;
+  const cards = room.tienlen ?? room.eights ?? room.maume ?? room.phao ?? room.xepchu;
   if (cards) {
     return {
       code: room.code,
@@ -481,9 +542,7 @@ function gameFor(game: GameState | null, you: number | null): GameState | null {
   if (!game || !game.rules.viet?.missions || game.phase.kind === 'gameOver') return game;
   return {
     ...game,
-    players: game.players.map((p) =>
-      p.id === you || !p.missions ? p : { ...p, missions: p.missions.map((m) => (m.done ? m : { id: null, done: false })) },
-    ),
+    players: game.players.map((p) => (p.id === you || !p.missions ? p : { ...p, missions: p.missions.map((m) => (m.done ? m : { id: null, done: false })) })),
   };
 }
 
@@ -545,6 +604,21 @@ function phaoFor(state: PhaoState | null | undefined, you: number | null): PhaoS
   };
 }
 
+/** The mark for a tile a phone may not see (another player's rack, the bag). */
+export const HIDDEN_TILE = '#';
+
+/** Xếp Chữ as one phone may see it: the board, its own rack, and only how many tiles the others and the bag hold. */
+function xepChuFor(state: XepChuState | null | undefined, you: number | null): XepChuState | null {
+  if (!state) return null;
+  const hide = (tiles: string[]) => tiles.map(() => HIDDEN_TILE);
+  return {
+    ...state,
+    rngState: 0,
+    bag: hide(state.bag),
+    players: state.players.map((p, i) => (i === you || state.phase === 'over' ? p : { ...p, rack: hide(p.rack) })),
+  };
+}
+
 export function view(room: RoomState, you: number | null, online: ReadonlySet<number>, watchers = 0): RoomView {
   return {
     code: room.code,
@@ -558,6 +632,7 @@ export function view(room: RoomState, you: number | null, online: ReadonlySet<nu
     eights: eightsFor(room.eights, you),
     maume: mauMeFor(room.maume, you),
     phao: phaoFor(room.phao, you),
+    xepchu: xepChuFor(room.xepchu, you),
     firstTurn: room.firstTurn,
     chat: room.chat ?? [],
     listed: room.listed !== false,
@@ -568,7 +643,25 @@ export function view(room: RoomState, you: number | null, online: ReadonlySet<nu
 // ---------------------------------------------------------------------------
 // Checking moves from the network: only known shapes get through to the engine.
 
-const SIMPLE = ['ROLL', 'BUY', 'DECLINE', 'PAY_DEBT', 'DECLARE_BANKRUPTCY', 'END_TURN', 'PAY_JAIL_FINE', 'USE_JAIL_CARD', 'ACCEPT_TRADE', 'REJECT_TRADE', 'TIME_UP', 'HAGGLE', 'AN_VA', 'XE_OM', 'WAIT_IN_JAM', 'LEAD_BUFFALO', 'RIDE_BUFFALO'] as const;
+const SIMPLE = [
+  'ROLL',
+  'BUY',
+  'DECLINE',
+  'PAY_DEBT',
+  'DECLARE_BANKRUPTCY',
+  'END_TURN',
+  'PAY_JAIL_FINE',
+  'USE_JAIL_CARD',
+  'ACCEPT_TRADE',
+  'REJECT_TRADE',
+  'TIME_UP',
+  'HAGGLE',
+  'AN_VA',
+  'XE_OM',
+  'WAIT_IN_JAM',
+  'LEAD_BUFFALO',
+  'RIDE_BUFFALO',
+] as const;
 const ON_SPACE = ['BUILD_HOUSE', 'SELL_HOUSE', 'MORTGAGE', 'UNMORTGAGE'] as const;
 
 const isInt = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
@@ -652,6 +745,30 @@ export function cleanPhaoAction(raw: unknown): PhaoAction | null {
     return { type: 'PAIR', cards: [cards[0], cards[1]], target: a.target };
   }
   return null;
+}
+
+/** A Xếp Chữ move from the network: up to seven tiles laid (a blank with its letter), a swap, a pass, or a new deal. */
+export function cleanXepChuAction(raw: unknown): XepChuAction | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const a = raw as Record<string, unknown>;
+  const isTile = (t: unknown): t is string => typeof t === 'string' && /^[A-Z?]$/.test(t);
+  if (a.type === 'PASS' || a.type === 'NEXT_GAME') return { type: a.type };
+  if (a.type === 'EXCHANGE') {
+    if (!Array.isArray(a.tiles) || a.tiles.length === 0 || a.tiles.length > XEPCHU_RACK || !a.tiles.every(isTile)) return null;
+    return { type: 'EXCHANGE', tiles: [...a.tiles] };
+  }
+  if (a.type !== 'PLACE' || !Array.isArray(a.placements) || a.placements.length === 0 || a.placements.length > XEPCHU_RACK) return null;
+  const placements = [];
+  for (const p of a.placements) {
+    if (typeof p !== 'object' || p === null) return null;
+    const { square, tile, letter } = p as Record<string, unknown>;
+    if (!isInt(square, 0, XEPCHU_SQUARES - 1) || !isTile(tile)) return null;
+    if (tile === '?') {
+      if (typeof letter !== 'string' || !/^[A-Z]$/.test(letter)) return null;
+      placements.push({ square, tile, letter });
+    } else placements.push({ square, tile });
+  }
+  return { type: 'PLACE', placements };
 }
 
 export function cleanAction(raw: unknown): Action | null {

@@ -15,6 +15,9 @@ import { pick as pickPhao } from '../games/phao/cards';
 import { PHAO_TEXT } from '../games/phao/text';
 import { PhaoCard } from './phao/PhaoCard';
 import './phao/phao.css';
+import { XEPCHU_TEXT } from '../games/xepchu/text';
+import { TileFace } from './xepchu/XepChuScreen';
+import './xepchu/xepchu.css';
 import { Icon } from './icons';
 import { MenuChoice } from './MenuScreen';
 import { PlayingCard } from './tienlen/PlayingCard';
@@ -28,6 +31,8 @@ const EIGHTS = ['8♠', '8♥', '8♣', '8♦'].map(parseCard);
 const COLOR_FAN = parseColorCards('son 7, nghe skip, la +2, wild');
 // …and a firecracker between a bucket and a peek on the Pháo Tết card.
 const PHAO_FAN = pickPhao('nhom, phao, xo');
+// …and a word in tiles on the Xếp Chữ card.
+const WORD_TILES = [...'WORD'];
 
 interface Props {
   saved: SaveFile | null; // an unfinished Dangopoly game, so its card can say so
@@ -36,6 +41,7 @@ interface Props {
   onEights: () => void;
   onMauMe: () => void;
   onPhao: () => void;
+  onXepChu: () => void;
   onSettings: () => void;
   onBack: () => void; // to the entry screen
 }
@@ -44,12 +50,13 @@ interface Props {
  * Sân nhởi, the hub: pick a game. Each game has its own menu behind its card; the settings
  * (sound, animations, language, colors) are shared by all of them.
  */
-export function HubScreen({ saved, onDangopoly, onTienLen, onEights, onMauMe, onPhao, onSettings, onBack }: Props) {
+export function HubScreen({ saved, onDangopoly, onTienLen, onEights, onMauMe, onPhao, onXepChu, onSettings, onBack }: Props) {
   const { t, uiLang } = useLang();
   const tl = TIENLEN_TEXT[uiLang];
   const e8 = EIGHTS_TEXT[uiLang];
   const mm = MAUME_TEXT[uiLang];
   const ph = PHAO_TEXT[uiLang];
+  const xc = XEPCHU_TEXT[uiLang];
   return (
     <main className="setup menu hub">
       <header className="menu-top">
@@ -114,6 +121,19 @@ export function HubScreen({ saved, onDangopoly, onTienLen, onEights, onMauMe, on
           <span className="hub-game-text">
             <strong>{ph.name}</strong>
             <span>{ph.blurb}</span>
+          </span>
+        </button>
+        <button className="hub-game" onClick={onXepChu}>
+          <span className="hub-game-art xc-hub-art" aria-hidden="true">
+            {WORD_TILES.map((letter, k) => (
+              <span key={k} className="xc-hub-tile" style={{ '--k': k } as CSSProperties}>
+                <TileFace letter={letter} blank={false} />
+              </span>
+            ))}
+          </span>
+          <span className="hub-game-text">
+            <strong>{xc.name}</strong>
+            <span>{xc.blurb}</span>
           </span>
         </button>
         <div className="hub-game soon" aria-disabled="true">

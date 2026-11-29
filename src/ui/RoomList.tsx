@@ -7,6 +7,7 @@ import { TIENLEN_TEXT } from '../games/tienlen/text';
 import { EIGHTS_TEXT } from '../games/eights/text';
 import { MAUME_TEXT } from '../games/maume/text';
 import { PHAO_TEXT } from '../games/phao/text';
+import { XEPCHU_TEXT } from '../games/xepchu/text';
 import { Icon } from './icons';
 import { colorHex } from './look';
 import { TokenIcon } from './TokenIcon';
@@ -22,7 +23,7 @@ export function RoomList({ onOpen }: { onOpen: (code: string) => void }) {
   const tl = TIENLEN_TEXT[uiLang];
   const e8 = EIGHTS_TEXT[uiLang];
   const cardText = (kind: RoomListing['kind']) =>
-    kind === 'tienlen' ? tl : kind === 'eights' ? e8 : kind === 'maume' ? MAUME_TEXT[uiLang] : kind === 'phao' ? PHAO_TEXT[uiLang] : null;
+    kind === 'tienlen' ? tl : kind === 'eights' ? e8 : kind === 'maume' ? MAUME_TEXT[uiLang] : kind === 'phao' ? PHAO_TEXT[uiLang] : kind === 'xepchu' ? XEPCHU_TEXT[uiLang] : null;
   const gameName = (kind: RoomListing['kind']) => cardText(kind)?.name ?? 'Dangopoly';
   const gameNumber = (kind: RoomListing['kind'], n: number) => cardText(kind)?.game(n) ?? t.roundOf(n, null);
   const [rooms, setRooms] = useState<RoomListing[] | null>(null);
