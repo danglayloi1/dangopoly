@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { tienLenBotAction } from '../src/games/tienlen/bot';
+import { isBoss, planOf, tienLenBotAction } from '../src/games/tienlen/bot';
 import { cardName, DECK_SIZE, parseCard, parseCards, type Card } from '../src/games/tienlen/cards';
 import { beats, comboOf, combosIn } from '../src/games/tienlen/combos';
 import {
   applyTienLen,
   canPass,
+  canPlayCards,
   createTienLen,
   instantWin,
   legalPlays,
@@ -206,12 +207,47 @@ describe('a game', () => {
   });
 });
 
+describe('choosing cards to play', () => {
+  it('any suits will do: a straight with a higher card of a rank you also hold lower is still a straight', () => {
+    // You lead, holding 5♠ and 5♣: 5♣ 6♥ 7♦ 8♣ leads just as well as 5♠ 6♥ 7♦ 8♣.
+    const s = { ...withHands('5♠ 5♣ 6♥ 7♦ 8♣ J♠', '3♦ 4♥'), mustInclude: null, table: null };
+    expect(canPlayCards(s, parseCards('5♣ 6♥ 7♦ 8♣'))).toBe(true);
+    expect(canPlayCards(s, parseCards('5♠ 6♥ 7♦ 8♣'))).toBe(true);
+    expect(applyTienLen(s, PLAY('5♣ 6♥ 7♦ 8♣')).table?.combo.kind).toBe('straight');
+    expect(canPlayCards(s, parseCards('5♣ 6♥ 8♣'))).toBe(false); // a gap
+    expect(canPlayCards(s, parseCards('3♦'))).toBe(false); // not in this hand
+  });
+});
+
 describe('bots', () => {
   const botsOnly = (count: number, level: 'easy' | 'normal' | 'hard') => PEOPLE.slice(0, count).map((p) => ({ ...p, bot: level }));
 
   it('only move for bots', () => {
     const s = createTienLen({ players: PEOPLE, seed: 3 });
     expect(tienLenBotAction(s)).toBeNull();
+  });
+
+  it('lead a straight instead of breaking it up for a single', () => {
+    const s = withHands('3♠ 4♦ 5♣ 6♥ J♠ J♦', '4♠ 5♥ A♣');
+    const bot = { ...s, players: s.players.map((p) => ({ ...p, bot: 'normal' as const })) };
+    expect(tienLenBotAction(bot)).toEqual(PLAY('3♠ 4♦ 5♣ 6♥'));
+  });
+
+  it('plan a hand into the fewest plays: runs, pairs and sets', () => {
+    const plan = planOf(parseCards('3♠ 4♦ 5♣ 6♥ 9♠ 9♦ Q♣ Q♥ K♠'));
+    expect(plan.map((c) => c.kind).sort()).toEqual(['pair', 'pair', 'single', 'straight']);
+    expect(planOf(parseCards('5♠ 5♦ 6♣ 6♥ 7♠ 7♦')).map((c) => c.kind)).toEqual(['pairRun']);
+  });
+
+  it('know a play nobody can beat with the cards still out there', () => {
+    const all = (except: string) => new Set(Array.from({ length: 52 }, (_, c) => c).filter((c) => !parseCards(except).includes(c)));
+    const two = comboOf(parseCards('2♥'))!;
+    expect(isBoss(two, all('2♥'))).toBe(false); // someone could still hold four of a kind
+    const noBombs = new Set([parseCard('2♠'), parseCard('A♦')]);
+    expect(isBoss(two, noBombs)).toBe(true);
+    expect(isBoss(comboOf(parseCards('A♣'))!, noBombs)).toBe(false); // the 2♠ beats it
+    expect(isBoss(comboOf(parseCards('K♠ K♦'))!, new Set(parseCards('A♠ 3♦ 2♣')))).toBe(true); // no pair above
+    expect(isBoss(comboOf(parseCards('8♠ 9♦ 10♣'))!, new Set(parseCards('9♠ 10♦ J♣')))).toBe(false); // 9-10-J beats it
   });
 
   it('keep their 2s for later when leading', () => {

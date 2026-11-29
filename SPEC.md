@@ -603,9 +603,17 @@ or online. Its menu has **Chơi với máy** and **Chơi online**.
 - **Screen:** the others around the top with how many cards they hold, the play to beat on green felt, the last
   few moves, and your hand at the bottom. Tap cards to choose them; **Gợi ý** picks the cheapest legal play
   (tap again for the next), **Bỏ lượt** passes, **Đánh** plays. The 13 cards overlap more on narrow screens.
-- **Bots** get rid of low cards first, in as few plays as possible, keep 2s and bombs until someone is about to
-  go out, and don't break up pairs and runs. Dễ is careless and rarely wins; Khó doesn't yet play better
-  than Vừa (in 400 test games they won about as often).
+- **Bots** (since v2.9.1) plan their hand: they split it into the fewest plays that empty it (straights, pairs in a
+  row, sets, pairs, singles), with 2s, bombs and plays nobody can beat counting as nearly free (they win the lead
+  back) and lonely low cards as costly. Every move is judged by the plan it leaves: lead what shortens it most
+  (low cards and long runs first, straights included), answer only with plays from the plan, keep 2s and bombs
+  until the hand is nearly out or someone else is, and don't lead a single into someone holding one card.
+  **Khó** also remembers the cards played, so it knows which plays can't be beaten any more and plays those
+  first when only one beatable play is left. **Dễ** plays the cheapest card and sometimes passes. In 1,000 test
+  games each (one bot against three others, where 25% is a fair share), Vừa won 30% against the old bots and
+  34% against Dễ; Khó won 36% against the old bots and 27% against Vừa.
+- **Choosing cards** is checked against the rules directly (`canPlayCards`), so any suits make a run: before
+  v2.9.1 a straight was refused when a card under its top was not your lowest of that rank.
 - **Code:** `src/games/tienlen/` holds the rules as a pure state machine like Dangopoly's (`applyTienLen`), the
   bots, and the words in three languages; the screens are in `src/ui/tienlen/`. Not yet: keeping a match when
   you leave it on one device.

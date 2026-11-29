@@ -1265,6 +1265,82 @@ const scenes = {
    * that pops up on the other player's phone, and a phone that drops out and comes back.
    * Needs the room server too (npm run server). Each picture shows the three phones side by side.
    */
+  /** Tiến lên: a straight chosen with any suits is accepted, and the bots play straights (and whole games) on their own. */
+  async tienlenstraight({ page, shot }) {
+    const check = (ok, what) => console.log(`${ok ? 'CHECK OK' : 'CHECK FAILED'}: ${what}`);
+    let errors = 0;
+    page.on('pageerror', (e) => {
+      errors++;
+      console.error(e.message);
+    });
+    await page.goto('about:blank');
+    await page.goto(BASE_URL);
+    await page.getByRole('button', { name: /Vào chơi/ }).click();
+    await page.locator('.hub-game', { hasText: 'Tiến lên' }).click();
+    await page.getByRole('button', { name: /Chơi với máy/ }).click();
+    await page.getByPlaceholder('Tên bạn').fill('Đăng');
+    await page.getByRole('button', { name: /Chia bài/ }).click();
+    await page.waitForSelector('.tl-hand .pcard');
+    await page.waitForFunction(() => window.__tienlen);
+
+    // The hand from the bug report, leading a new round: 5♠ 5♣ 6♥ 7♦ 8♣ J♠ J♦ J♥ K♠ K♣ K♥.
+    await page.evaluate(() => {
+      const RANKS = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2'];
+      const SUITS = ['♠', '♣', '♦', '♥'];
+      const card = (t) => RANKS.indexOf(t.slice(0, -1)) * 4 + SUITS.indexOf(t.slice(-1));
+      const mine = '5♠ 5♣ 6♥ 7♦ 8♣ J♠ J♦ J♥ K♠ K♣ K♥'.split(' ').map(card);
+      const g = window.__tienlen.get();
+      const old = [...g.players[0].hand];
+      const spare = old.filter((c) => !mine.includes(c));
+      const players = g.players.map((p, i) => {
+        if (i === 0) return { ...p, hand: [...mine].sort((a, b) => a - b), passed: false, place: null };
+        const hand = p.hand.map((c) => (mine.includes(c) ? spare.shift() : c)).sort((a, b) => a - b);
+        return { ...p, hand, passed: false, place: null };
+      });
+      window.__tienlen.set({ ...g, players, table: null, mustInclude: null, current: 0, phase: 'playing' });
+    });
+    for (const name of ['5♣', '6♥', '7♦', '8♣']) await page.locator(`.tl-hand .pcard[aria-label="${name}"]`).click();
+    const status = (await page.locator('.tl-status').textContent()).trim();
+    check(!/không chặn được|doesn't beat|Không chặn|không đủ/i.test(status), `no complaint about 5♣ 6♥ 7♦ 8♣ ("${status}")`);
+    const playButton = page.getByRole('button', { name: /^Đánh/ });
+    check(await playButton.isEnabled(), 'Đánh is enabled for the straight');
+    await shot('straight-chosen');
+    await playButton.click();
+    await page.waitForFunction(() => window.__tienlen.get().log.some((e) => e.type === 'played' && e.player === 0 && e.kind === 'straight'));
+    check((await page.locator('.tl-play .pcard').count()) === 4, 'the straight is on the table');
+    await shot('straight-played');
+
+    // Play three games with the hint button (or pass), and see the bots lead straights by themselves.
+    let botStraights = 0;
+    for (let game = 0; game < 3; game++) {
+      for (let step = 0; step < 400 && !(await page.locator('.tl-over').count()); step++) {
+        const myTurn = await page.evaluate(() => {
+          const g = window.__tienlen.get();
+          return g.phase === 'playing' && g.current === 0;
+        });
+        if (!myTurn) {
+          await page.waitForTimeout(200);
+          continue;
+        }
+        const hintButton = page.getByRole('button', { name: /Gợi ý/ });
+        if (await hintButton.isEnabled()) await hintButton.click();
+        const play = page.getByRole('button', { name: /^Đánh/ });
+        const pass = page.getByRole('button', { name: 'Bỏ lượt' });
+        if (await play.isEnabled()) await play.click();
+        else if (await pass.isEnabled()) await pass.click();
+        else console.log('stuck?', (await page.locator('.tl-status').textContent()).trim(), JSON.stringify(await page.evaluate(() => window.__tienlen.get().players[0].hand)));
+        await page.waitForTimeout(150);
+      }
+      await page.locator('.tl-over').waitFor({ timeout: 60_000 });
+      botStraights += await page.evaluate(() => window.__tienlen.get().log.filter((e) => e.type === 'played' && e.player !== 0 && e.kind === 'straight').length);
+      if (game === 0) await shot('game-over');
+      await page.getByRole('button', { name: /Ván mới/ }).click();
+      await page.waitForFunction((n) => window.__tienlen.get().game === n, game + 2);
+    }
+    check(botStraights > 0, `the bots played ${botStraights} straights in three games`);
+    check(errors === 0, `no errors on the page (${errors})`);
+  },
+
   /** Tiến lên against three computer players, with the real buttons: from the hub to the end of a game, then the next. */
   async tienlen({ page, shot }) {
     const check = (ok, what) => console.log(`${ok ? 'CHECK OK' : 'CHECK FAILED'}: ${what}`);
